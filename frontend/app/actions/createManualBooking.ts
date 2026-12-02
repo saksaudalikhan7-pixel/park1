@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { adminBookingSchema, formatPhoneNumber } from "@repo/types";
 import QRCode from "qrcode";
+import { getAuthHeader } from "../lib/server-api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -168,7 +169,9 @@ export async function createManualBooking(formData: any) {
 
         const bookingRes = await fetch(`${API_URL}/bookings/bookings/`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            // Send the admin's token so the server keeps this staff-entered price
+            // (bookings from the public website are always priced by the server).
+            headers: { "Content-Type": "application/json", ...getAuthHeader() },
             body: JSON.stringify(bookingPayload)
         });
 
