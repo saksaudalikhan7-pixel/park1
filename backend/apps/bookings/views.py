@@ -162,19 +162,28 @@ class BookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
             
-        # Check for duplicate bookings within the last 24 hours to prevent double submission
-        duplicate_check_window = timezone.now() - timezone.timedelta(hours=24)
-        
+        # Only an already PAID booking for the same person and slot is a duplicate.
+        # (Previously any booking in the last 24h counted, even unpaid ones, which
+        # blocked customers from trying again after a failed or abandoned payment.)
         exists = Booking.objects.filter(
-            email=email,
+            email__iexact=email,
             date=date,
             time=time,
-            created_at__gte=duplicate_check_window
-        ).exists()
-        
+            payment_status__in=['PAID', 'PARTIAL'],
+        ).exclude(booking_status__in=['CANCELLED', 'EXPIRED']).exists()
 
-        
         return Response({'exists': exists})
+
+    @action(detail=False, methods=['post'], permission_classes=[permissions.IsAdminUser])
+    def maintenance(self, request):
+        """
+        Admin: run booking housekeeping now (payment reminders + expire unpaid
+        bookings whose slot has passed). Dry run unless {"dry_run": false}.
+        It also runs automatically every 15 minutes.
+        """
+        from .maintenance import run_maintenance
+        dry_run = request.data.get('dry_run', True) not in (False, 'false', 'False', 0, '0')
+        return Response({'dry_run': dry_run, **run_maintenance(dry_run=dry_run)})
 
     @action(detail=False, methods=['get'], url_path='ticket/(?P<uuid>[^/.]+)')
     def ticket(self, request, uuid=None):

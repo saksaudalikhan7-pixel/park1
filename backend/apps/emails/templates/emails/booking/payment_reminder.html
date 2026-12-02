@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complete your booking - Ninja Inflatable Park</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f4f4f4;
+        }
+
+        .container {
+            background: white;
+            border-radius: 10px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .header {
+            text-align: center;
+            padding-bottom: 20px;
+            border-bottom: 3px solid #FF0099;
+        }
+
+        .header h1 {
+            color: #1A0B2E;
+            margin: 0;
+            font-size: 26px;
+        }
+
+        .details {
+            margin: 25px 0;
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #00B8CC;
+        }
+
+        .row {
+            padding: 6px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .row:last-child {
+            border-bottom: none;
+        }
+
+        .label {
+            font-weight: bold;
+            color: #666;
+            display: inline-block;
+            min-width: 120px;
+        }
+
+        .button {
+            display: inline-block;
+            background: #FF0099;
+            color: #ffffff !important;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 18px;
+            padding: 14px 34px;
+            border-radius: 30px;
+        }
+
+        .note {
+            font-size: 13px;
+            color: #777;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 30px;
+            font-size: 12px;
+            color: #999;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Your booking is not complete yet</h1>
+        </div>
+
+        <p>Hi {{ customer_name }},</p>
+        <p>
+            You started a booking at <strong>Ninja Inflatable Park</strong> but the payment was not completed,
+            so your slot is <strong>not reserved yet</strong>. You can finish it in one click:
+        </p>
+
+        <div class="details">
+            <div class="row"><span class="label">Date:</span> {{ booking_date|date:"l, j F Y" }}</div>
+            <div class="row"><span class="label">Time:</span> {{ booking_time|time:"g:i A" }}</div>
+            <div class="row"><span class="label">Duration:</span> {{ duration }} minutes</div>
+            <div class="row"><span class="label">Guests:</span>
+                {% if adults %}{{ adults }} Ninja Warrior{{ adults|pluralize }}{% endif %}{% if kids %}{% if adults %}, {% endif %}{{ kids }} Little Ninja{{ kids|pluralize }}{% endif %}{% if spectators %}{% if adults or kids %}, {% endif %}{{ spectators }} Spectator{{ spectators|pluralize }}{% endif %}
+            </div>
+            <div class="row"><span class="label">Amount:</span> ₹{{ amount }}</div>
+        </div>
+
+        <p style="text-align: center; margin: 30px 0;">
+            <a class="button" href="{{ pay_url }}">Complete Payment</a>
+        </p>
+
+        <p class="note">
+            Had a problem paying? UPI, cards and netbanking are all supported. If a payment request expired,
+            simply open the link above and try again. If you have already paid, please ignore this email -
+            your ticket is sent automatically after payment.
+        </p>
+        <p class="note">
+            Want a different date or time? <a href="{{ book_url }}">Make a new booking</a>.
+        </p>
+
+        <div class="footer">
+            <p>Ninja Inflatable Park - India's Biggest Inflatable Park</p>
+            <p>&copy; {{ current_year }} Ninja Inflatable Park</p>
+        </div>
+    </div>
+</body>
+
+</html>

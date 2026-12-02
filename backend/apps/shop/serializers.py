@@ -40,7 +40,7 @@ class VoucherSerializer(serializers.ModelSerializer):
 
     def get_pending_count(self, obj):
         """Unpaid bookings that applied this voucher (customer has not paid yet)."""
-        return obj.bookings.filter(payment_status='PENDING').exclude(booking_status='CANCELLED').count()
+        return obj.bookings.filter(payment_status='PENDING').exclude(booking_status__in=['CANCELLED', 'EXPIRED']).count()
 
     def get_total_discount_given(self, obj):
         from django.db.models import Sum

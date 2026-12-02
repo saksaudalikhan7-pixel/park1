@@ -29,6 +29,8 @@ class Booking(models.Model):
         ('CONFIRMED', 'Confirmed'),
         ('CANCELLED', 'Cancelled'),
         ('COMPLETED', 'Completed'),
+        # Customer never paid and the time slot has passed (set automatically)
+        ('EXPIRED', 'Expired (never paid)'),
     ]
     PAYMENT_STATUS_CHOICES = [
         ('PENDING', 'Pending'),
@@ -76,7 +78,10 @@ class Booking(models.Model):
     # Arrival tracking
     arrived = models.BooleanField(default=False)
     arrived_at = models.DateTimeField(null=True, blank=True)
-    
+
+    # "Complete your payment" reminder email (sent at most once per booking)
+    payment_reminder_sent_at = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

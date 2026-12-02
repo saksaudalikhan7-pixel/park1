@@ -99,6 +99,19 @@ class PaymentService:
         ):
             raise ValueError("This booking is already fully paid")
 
+        # Do not take money for a booking that can no longer be used
+        if booking_type == 'session':
+            if booking.booking_status in ('CANCELLED', 'EXPIRED'):
+                raise ValueError("This booking has expired. Please make a new booking.")
+            if booking.paid_amount <= 0 and booking.date and booking.time:
+                from datetime import datetime
+                from django.utils import timezone as dj_tz
+                slot = dj_tz.make_aware(datetime.combine(booking.date, booking.time))
+                if slot < dj_tz.now():
+                    raise ValueError("This booking's time slot has already passed. Please make a new booking.")
+        elif getattr(booking, 'status', None) == 'CANCELLED':
+            raise ValueError("This booking has been cancelled.")
+
         # Calculate amount if not provided
         if amount is None:
             amount = booking.remaining_balance

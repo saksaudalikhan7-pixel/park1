@@ -7,3 +7,6 @@ class BookingsConfig(AppConfig):
     
     def ready(self):
         import apps.bookings.signals  # noqa
+        # Payment reminders + expiring old unpaid bookings (only under gunicorn)
+        from . import scheduler
+        scheduler.start()

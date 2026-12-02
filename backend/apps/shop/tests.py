@@ -503,3 +503,100 @@ class ReconcileApplyTests(TestCase):
         self.assertEqual(p3.status, 'CREATED')
         self.assertEqual(b.payment_status, 'PAID')
         self.assertEqual(b.paid_amount, D('4244.00'))  # duplicate not counted
+
+
+class BookingMaintenanceTests(TestCase):
+    """Retry block, payment guard, reminders and expiry of unpaid bookings."""
+
+    def mk(self, **kw):
+        base = dict(name='A', email='a@example.com', phone='9876543210', time='15:00', duration=90,
+                    adults=1, amount=D('1179'), type='SESSION', booking_status='CONFIRMED')
+        base.update(kw)
+        return Booking.objects.create(**base)
+
+    def test_duplicate_check_only_blocks_paid_bookings(self):
+        client = APIClient()
+        day = (timezone.localdate() + timedelta(days=3)).isoformat()
+        self.mk(date=day)  # unpaid
+        url = f'/api/v1/bookings/bookings/check_duplicate/?email=A@example.com&date={day}&time=15:00'
+        self.assertFalse(client.get(url).json()['exists'])
+        self.mk(date=day, payment_status='PAID', paid_amount=D('1179'))
+        self.assertTrue(client.get(url).json()['exists'])
+
+    def test_cannot_pay_expired_or_past_booking(self):
+        from apps.payments.services import PaymentService
+        future = timezone.localdate() + timedelta(days=2)
+        b = self.mk(date=future, booking_status='EXPIRED')
+        with self.assertRaisesMessage(ValueError, 'expired'):
+            PaymentService().create_payment_order(b.id, 'session')
+        past = self.mk(date=timezone.localdate() - timedelta(days=1))
+        with self.assertRaisesMessage(ValueError, 'already passed'):
+            PaymentService().create_payment_order(past.id, 'session')
+        ok = self.mk(date=future)
+        self.assertTrue(PaymentService().create_payment_order(ok.id, 'session')['order_id'])
+
+    @override_settings(EMAIL_ENABLED=True, EMAIL_DEBUG_MODE=True)
+    def test_reminders_sent_once_and_not_when_customer_paid(self):
+        from apps.bookings.maintenance import send_payment_reminders
+        from apps.emails.models import EmailLog
+        now = timezone.now()
+        future = timezone.localdate() + timedelta(days=2)
+        b1 = self.mk(date=future)
+        b2 = self.mk(date=future, email='b@example.com', phone='9876500000')
+        self.mk(date=future, email='b@example.com', phone='9876500000', payment_status='PAID',
+                paid_amount=D('1179'), time='17:00')  # b2's customer paid another slot that day
+        Booking.objects.filter(pk__in=[b1.pk, b2.pk]).update(created_at=now - timedelta(hours=1))
+        fresh = self.mk(date=future, email='c@example.com', phone='9876511111')  # just created
+        old = self.mk(date=future, email='d@example.com', phone='9876522222')
+        Booking.objects.filter(pk=old.pk).update(created_at=now - timedelta(days=5))
+
+        self.assertEqual(send_payment_reminders(now=now), [b1.id])
+        self.assertEqual(send_payment_reminders(now=now), [])  # never twice
+        b1.refresh_from_db(); fresh.refresh_from_db()
+        self.assertIsNotNone(b1.payment_reminder_sent_at)
+        self.assertIsNone(fresh.payment_reminder_sent_at)
+        log = EmailLog.objects.get(booking=b1)
+        self.assertEqual(log.email_type, 'BOOKING_REMINDER')
+
+    def test_reminder_template_renders_pay_link(self):
+        from django.template.loader import render_to_string
+        html = render_to_string('emails/booking/payment_reminder.html', {
+            'customer_name': 'Asha', 'booking_date': date(2026, 12, 20), 'booking_time': '15:00',
+            'duration': 90, 'adults': 2, 'kids': 1, 'spectators': 0, 'amount': '2949.00',
+            'pay_url': 'https://www.ninjainflatablepark.com/pay/abc', 'book_url': 'https://x/book',
+            'current_year': 2026})
+        self.assertIn('https://www.ninjainflatablepark.com/pay/abc', html)
+        self.assertIn('2 Ninja Warriors, 1 Little Ninja', html)
+
+    def test_expire_skips_bookings_paid_on_razorpay(self):
+        from unittest import mock
+        from apps.payments.models import Payment
+        from apps.bookings import maintenance
+        past = timezone.localdate() - timedelta(days=1)
+        abandoned = self.mk(date=past)                       # no payment attempt
+        closed = self.mk(date=past, email='x@example.com')   # opened checkout, closed it
+        Payment.objects.create(provider='RAZORPAY', order_id='o_closed', amount=D('1179'), booking=closed)
+        paid_bug = self.mk(date=past, email='y@example.com')  # paid, but recorded FAILED (fee bug)
+        Payment.objects.create(provider='RAZORPAY', order_id='o_paid', amount=D('1179'),
+                               status='FAILED', booking=paid_bug)
+        upcoming = self.mk(date=timezone.localdate() + timedelta(days=1))
+        paid = self.mk(date=past, payment_status='PAID', paid_amount=D('1179'))
+
+        client = mock.Mock()
+        client.order.payments.side_effect = lambda oid: {'items': (
+            [{'status': 'captured'}] if oid == 'o_paid' else [{'status': 'created'}])}
+        gw = mock.Mock(client=client); gw.get_provider_name.return_value = 'RAZORPAY'
+        with mock.patch('apps.payments.services.payment_service.gateway', gw):
+            dry = maintenance.expire_unpaid_bookings(dry_run=True)
+            self.assertEqual(Booking.objects.filter(booking_status='EXPIRED').count(), 0)
+            expired, review = maintenance.expire_unpaid_bookings()
+        self.assertEqual(sorted(expired), sorted([abandoned.id, closed.id]))
+        self.assertEqual(sorted(dry[0]), sorted(expired))
+        self.assertEqual(review, [paid_bug.id])
+        for b, status in ((abandoned, 'EXPIRED'), (closed, 'EXPIRED'), (paid_bug, 'CONFIRMED'),
+                          (upcoming, 'CONFIRMED'), (paid, 'CONFIRMED')):
+            b.refresh_from_db(); self.assertEqual(b.booking_status, status, b.id)
+
+    def test_scheduler_does_not_start_outside_gunicorn(self):
+        from apps.bookings import scheduler
+        self.assertFalse(scheduler._should_start())  # running under manage.py test
