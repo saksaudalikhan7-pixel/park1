@@ -307,9 +307,12 @@ export function PaymentStep({
                 </button>
             </div>
 
-            <p className="text-center text-white/40 text-sm">
-                🔒 This is a {process.env.NEXT_PUBLIC_PAYMENT_MODE === "razorpay" ? "live" : "test"} payment gateway.
-                {process.env.NEXT_PUBLIC_PAYMENT_MODE !== "razorpay" && " No real money will be charged."}
+            {/* Live site always uses Razorpay. (This used to read an unset env var and told
+                real customers "test payment gateway - no real money will be charged".) */}
+            <p className="text-center text-white/50 text-sm">
+                🔒 Secure payment by Razorpay · UPI, cards &amp; netbanking accepted.
+                <br />
+                Your booking is confirmed only after the payment is completed.
             </p>
         </motion.div>
     );

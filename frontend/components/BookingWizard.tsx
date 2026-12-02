@@ -318,7 +318,7 @@ export const BookingWizard = ({ onSubmit, cmsContent = [] }: BookingWizardProps)
 
                 // Move to payment step
                 setStep(6);
-                showToast("success", "Booking created! Please complete payment.");
+                showToast("success", "Almost done! Complete the payment to confirm your booking.");
             } else {
                 showToast("error", result.error || "Booking failed. Please try again.");
             }
@@ -760,6 +760,19 @@ export const BookingWizard = ({ onSubmit, cmsContent = [] }: BookingWizardProps)
                                             <span className="text-2xl font-black text-primary">{totalGuests}</span>
                                         </motion.div>
                                     )}
+
+                                    {/* Grip socks: shown here so the charge is not a surprise at checkout */}
+                                    {(formData.adults + formData.kids) > 0 && (
+                                        <div className="bg-white/5 border border-white/10 rounded-xl p-4 text-sm text-white/70 flex gap-3">
+                                            <AlertCircle className="w-5 h-5 text-secondary flex-shrink-0 mt-0.5" />
+                                            <span>
+                                                <span className="font-bold text-white">Grip socks are required for every jumper</span> (Ninja Warriors &amp; Little Ninjas):
+                                                {" "}₹ {config?.socks_price || 100} + GST each, added to your total —
+                                                {" "}{formData.adults + formData.kids} × ₹ {config?.socks_price || 100} = ₹ {((formData.adults + formData.kids) * (config?.socks_price || 100)).toLocaleString('en-IN')}.
+                                                {" "}Spectators don&apos;t need socks.
+                                            </span>
+                                        </div>
+                                    )}
                                 </motion.div>
                             )}
 
@@ -1056,18 +1069,18 @@ export const BookingWizard = ({ onSubmit, cmsContent = [] }: BookingWizardProps)
                                         {isSubmitting ? (
                                             <>
                                                 <Loader2 className="w-6 h-6 animate-spin" />
-                                                Processing Booking...
+                                                Preparing payment...
                                             </>
                                         ) : (
                                             <>
                                                 <Check className="w-6 h-6" />
-                                                Confirm Booking
+                                                Continue to Payment
                                             </>
                                         )}
                                     </motion.button>
 
                                     <p className="text-center text-white/40 text-sm">
-                                        🔒 Your booking will be confirmed. Payment required in the next step.
+                                        🔒 Your slot is reserved only after the payment is completed in the next step.
                                     </p>
                                 </motion.div>
                             )}

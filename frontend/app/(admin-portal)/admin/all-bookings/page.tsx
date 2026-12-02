@@ -161,6 +161,7 @@ export default function AllBookingsPage() {
                             <option value="PAID">Paid</option>
                             <option value="PARTIAL">Partially paid</option>
                             <option value="PENDING">Unpaid (payment not completed)</option>
+                            <option value="EXPIRED">Expired (never paid, slot passed)</option>
                             <option value="CANCELLED">Cancelled</option>
                         </select>
                         <DateFilter value={dateFilter} onChange={setDateFilter} />
@@ -286,12 +287,15 @@ export default function AllBookingsPage() {
 // Status shown in the table: cancelled bookings, otherwise the payment status
 function displayStatus(booking: any): string {
     if (booking.booking_status?.toUpperCase() === 'CANCELLED') return 'CANCELLED';
+    // Unpaid booking whose time slot passed (marked automatically)
+    if (booking.booking_status?.toUpperCase() === 'EXPIRED' && (booking.payment_status || 'PENDING') === 'PENDING') return 'EXPIRED';
     return (booking.payment_status || 'PENDING').toUpperCase();
 }
 
 const STATUS_LABELS: Record<string, string> = {
     PENDING: 'UNPAID',
     PARTIAL: 'PARTIALLY PAID',
+    EXPIRED: 'EXPIRED (NEVER PAID)',
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -303,13 +307,14 @@ function StatusBadge({ status }: { status: string }) {
         CANCELLED: "bg-red-100 text-red-700 border-red-300",
         COMPLETED: "bg-blue-100 text-blue-700 border-blue-300",
         FAILED: "bg-red-100 text-red-700 border-red-300",
+        EXPIRED: "bg-slate-100 text-slate-500 border-slate-300",
     };
 
     const defaultStyle = "bg-slate-100 text-slate-700 border-slate-300";
 
     return (
         <span className={`px-2.5 py-1 rounded-full text-xs font-bold border shadow-sm ${styles[status] || defaultStyle} inline-flex items-center gap-1.5`}>
-            <span className={`w-2 h-2 rounded-full ${['PAID', 'CONFIRMED'].includes(status) ? 'bg-emerald-500' : ['PENDING', 'PARTIAL'].includes(status) ? 'bg-amber-500' : 'bg-red-500'}`} />
+            <span className={`w-2 h-2 rounded-full ${['PAID', 'CONFIRMED'].includes(status) ? 'bg-emerald-500' : ['PENDING', 'PARTIAL'].includes(status) ? 'bg-amber-500' : status === 'EXPIRED' ? 'bg-slate-400' : 'bg-red-500'}`} />
             {STATUS_LABELS[status] || status}
         </span>
     );

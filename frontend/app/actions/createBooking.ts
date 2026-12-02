@@ -150,7 +150,7 @@ export async function createBooking(formData: any) {
             if (result.exists) {
                 return {
                     success: false,
-                    error: "A booking with these details was recently created. Please check your email or contact support."
+                    error: "You already have a paid booking for this date and time. Your ticket was sent to your email - please check your inbox (and spam folder)."
                 };
             }
         }

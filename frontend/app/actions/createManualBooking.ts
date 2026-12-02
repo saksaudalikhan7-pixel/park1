@@ -137,7 +137,7 @@ export async function createManualBooking(formData: any) {
             if (result.exists) {
                 return {
                     success: false,
-                    error: "A booking with these details was recently created. Please check your email."
+                    error: "This customer already has a paid booking for this date and time."
                 };
             }
         }
