@@ -189,6 +189,23 @@ class BookingSerializer(serializers.ModelSerializer):
         code = (data.get('voucher_code') or '').strip()
         if not code:
             data['voucher_code'] = None
+            request = self.context.get('request')
+            is_staff = bool(request and getattr(request, 'user', None)
+                            and request.user.is_authenticated and request.user.is_staff)
+            if not is_staff:
+                # Public bookings: the price is always calculated on the server,
+                # never taken from the request (prevents booking at a fake price).
+                try:
+                    quote = build_session_quote(
+                        adults=data.get('adults', 0), kids=data.get('kids', 0),
+                        spectators=data.get('spectators', 0),
+                        duration=str(data.get('duration') or '60'),
+                    )
+                except VoucherError as exc:
+                    raise serializers.ValidationError({"detail": str(exc)})
+                data['subtotal'] = quote['subtotal']
+                data['discount_amount'] = quote['discount']
+                data['amount'] = quote['payable']
             return data
 
         voucher = find_voucher(code)

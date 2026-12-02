@@ -1,6 +1,6 @@
 from django.shortcuts import render
 from django.http import HttpResponseBadRequest
-from rest_framework import viewsets, status
+from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import EmailTemplate, MarketingCampaign, EmailSendLog, EmailEngagement, EmailUnsubscribe
@@ -35,6 +35,8 @@ def unsubscribe_view(request):
     return render(request, 'marketing/unsubscribe_confirm.html', {'email': email})
 
 class EmailTemplateViewSet(viewsets.ModelViewSet):
+    # Staff only: these were open to anyone (could read/edit templates and send campaigns to all customers)
+    permission_classes = [permissions.IsAdminUser]
     queryset = EmailTemplate.objects.all().order_by('-created_at')
     serializer_class = EmailTemplateSerializer
     filterset_fields = ['is_active', 'type']
@@ -43,6 +45,8 @@ class EmailTemplateViewSet(viewsets.ModelViewSet):
         return EmailTemplate.objects.all().order_by('-created_at')
 
 class MarketingCampaignViewSet(viewsets.ModelViewSet):
+    # Staff only: these were open to anyone (could read/edit templates and send campaigns to all customers)
+    permission_classes = [permissions.IsAdminUser]
     queryset = MarketingCampaign.objects.all().order_by('-created_at')
     serializer_class = MarketingCampaignSerializer
     filterset_fields = ['status', 'recipient_type']

@@ -23,6 +23,34 @@ class UserViewSet(viewsets.ModelViewSet):
     serializer_class = UserSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    # Fields a non-admin user may change on their OWN account
+    SELF_EDITABLE_FIELDS = {'name', 'profile_pic', 'password'}
+
+    def _is_admin(self):
+        return getattr(self.request.user, 'role', None) == 'ADMIN'
+
+    def create(self, request, *args, **kwargs):
+        # Only ADMIN can create accounts (any logged-in user could create an ADMIN before)
+        if not self._is_admin():
+            return Response({'detail': 'Only admins can create users'}, status=403)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        # partial_update calls this too
+        if not self._is_admin():
+            instance = self.get_object()
+            changed = set(request.data.keys())
+            if instance.pk != request.user.pk or (changed - self.SELF_EDITABLE_FIELDS):
+                return Response({'detail': 'You can only change your own name, photo and password'}, status=403)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if not self._is_admin():
+            return Response({'detail': 'Only admins can delete users'}, status=403)
+        if self.get_object().pk == request.user.pk:
+            return Response({'detail': 'You cannot delete your own account'}, status=400)
+        return super().destroy(request, *args, **kwargs)
+
     def get_queryset(self):
         # Allow Superusers and Staff (Managers/Employees) to view all users
         if self.request.user.is_superuser or self.request.user.is_staff:
@@ -148,10 +176,13 @@ class GlobalSettingsViewSet(viewsets.ModelViewSet):
             return [permissions.AllowAny()]
         return [permissions.IsAdminUser()]
 
-    @action(detail=False, methods=['post', 'get'])
+    @action(detail=False, methods=['post'])
     def fix_db_schema(self, request):
-        """Force run bookings migration manually"""
+        """Force run bookings migration manually (ADMIN role only, POST only)."""
         from django.core.management import call_command
+        # Previously reachable by anyone with a plain GET request
+        if not (request.user and request.user.is_authenticated and getattr(request.user, 'role', None) == 'ADMIN'):
+            return Response({'detail': 'Admin authentication required'}, status=403)
         try:
             # Force migration for bookings app
             call_command('migrate', 'bookings')

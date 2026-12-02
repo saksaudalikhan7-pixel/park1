@@ -112,11 +112,13 @@ class PaymentService:
         elif getattr(booking, 'status', None) == 'CANCELLED':
             raise ValueError("This booking has been cancelled.")
 
-        # Calculate amount if not provided
-        if amount is None:
+        # Calculate amount. Session bookings are always charged the full remaining
+        # balance (the browser cannot choose a smaller amount). Party bookings may
+        # pay a deposit (minimum checked below) but never more than is owed.
+        if amount is None or booking_type == 'session':
             amount = booking.remaining_balance
         else:
-            amount = Decimal(str(amount))
+            amount = min(Decimal(str(amount)), booking.remaining_balance)
         
         # Validate amount
         if amount <= 0:

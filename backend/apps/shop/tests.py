@@ -278,12 +278,115 @@ class BookingVoucherTests(PricingBase):
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(Booking.objects.get(pk=res.json()['id']).payment_status, 'PENDING')
 
-    def test_booking_without_voucher_keeps_client_amount(self):
-        res = self.client.post(BOOKINGS_URL, self.payload(amount=3537, subtotal=2997), format='json')
+    def test_customer_booking_without_voucher_gets_server_price(self):
+        # A customer cannot choose their own price (e.g. amount=1)
+        res = self.client.post(BOOKINGS_URL, self.payload(amount=1, subtotal=1), format='json')
         self.assertEqual(res.status_code, 201, res.content)
         b = Booking.objects.get(pk=res.json()['id'])
-        self.assertEqual(b.amount, D('3537'))
+        q = build_session_quote(3, 0, 0, '60')
+        self.assertEqual(b.amount, q['payable'])
+        self.assertEqual(b.subtotal, q['subtotal'])
         self.assertIsNone(b.voucher_id)
+
+    def test_staff_manual_booking_keeps_its_amount(self):
+        staff = get_user_model().objects.create(username='t_staff', email='t_staff@example.com', name='S', role='STAFF')
+        self.client.force_authenticate(staff)
+        res = self.client.post(BOOKINGS_URL, self.payload(amount=3537, subtotal=2997), format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(Booking.objects.get(pk=res.json()['id']).amount, D('3537'))
+
+    def test_expired_token_does_not_block_customer_booking(self):
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer not-a-valid-token')
+        res = self.client.post(BOOKINGS_URL, self.payload(), format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+
+
+@override_settings(RATELIMIT_ENABLE=False)
+class SecurityTests(TestCase):
+    """Private data and admin operations must not be reachable without the right login."""
+
+    def setUp(self):
+        self.anon = APIClient()
+        User = get_user_model()
+        self.staff = User.objects.create(username='t_staff', email='t_staff@example.com', name='S', role='STAFF')
+        self.admin = User.objects.create(username='t_boss', email='t_boss@example.com', name='B', role='ADMIN')
+
+    def as_user(self, user):
+        c = APIClient(); c.force_authenticate(user); return c
+
+    def test_party_booking_list_needs_staff(self):
+        self.assertEqual(self.anon.get('/api/v1/bookings/party-bookings/').status_code, 401)
+        self.assertIn(self.anon.get('/api/v1/bookings/party-bookings-old/').status_code, (401, 403))
+        self.assertEqual(self.as_user(self.staff).get('/api/v1/bookings/party-bookings/').status_code, 200)
+
+    def test_party_booking_price_and_status_set_by_server(self):
+        from apps.bookings.models import PartyBooking
+        from apps.bookings.views import party_price
+        day = (timezone.localdate() + timedelta(days=10)).isoformat()
+        res = self.anon.post('/api/v1/bookings/party-bookings/', dict(
+            name='P', email='p@example.com', phone='9876543210', date=day, time='16:00:00',
+            kids=10, adults=0, spectators=12, amount=1, status='CONFIRMED', waiver_signed=True,
+            birthday_child_name='Kid', birthday_child_age=7), format='json')
+        self.assertIn(res.status_code, (200, 201), res.content)
+        pb = PartyBooking.objects.get()
+        self.assertEqual(pb.amount, party_price(10, 12))
+        self.assertEqual(party_price(10, 12), D('17936.00'))  # (10x1500 + 2x100) x 1.18
+        self.assertEqual(pb.status, 'PENDING')
+        self.assertFalse(pb.waiver_signed)
+
+    def test_waiver_detail_needs_staff(self):
+        self.assertEqual(self.anon.get('/api/v1/bookings/waivers/1/').status_code, 401)
+        self.assertEqual(self.as_user(self.staff).get('/api/v1/bookings/waivers/999/').status_code, 404)
+
+    def test_marketing_needs_staff(self):
+        for url in ('/api/v1/marketing/email-templates/', '/api/v1/marketing/marketing-campaigns/'):
+            self.assertIn(self.anon.get(url).status_code, (401, 403), url)
+            self.assertEqual(self.as_user(self.staff).get(url).status_code, 200, url)
+
+    def test_payment_status_needs_staff(self):
+        self.assertIn(self.anon.get('/api/v1/payments/booking/1/session/status/').status_code, (401, 403))
+
+    def test_refund_needs_admin_or_manager(self):
+        res = self.as_user(self.staff).post('/api/v1/payments/refund/', {'payment_id': 1}, format='json')
+        self.assertEqual(res.status_code, 403)
+
+    def test_api_docs_not_public(self):
+        for url in ('/api/schema/', '/api/docs/', '/api/redoc/'):
+            self.assertIn(self.anon.get(url).status_code, (401, 403), url)
+
+    def test_fix_db_schema_admin_post_only(self):
+        url = '/api/v1/core/settings/fix_db_schema/'
+        self.assertIn(self.anon.get(url).status_code, (401, 403, 405))
+        self.assertIn(self.anon.post(url).status_code, (401, 403))
+        self.assertEqual(self.as_user(self.staff).post(url).status_code, 403)
+
+    def test_only_admin_manages_users(self):
+        staff = self.as_user(self.staff)
+        res = staff.post('/api/v1/core/users/', dict(username='x', email='x@example.com', name='X',
+                                                     password='pw-123456', role='ADMIN'), format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertFalse(get_user_model().objects.filter(email='x@example.com').exists())
+        # cannot promote self or edit someone else
+        self.assertEqual(staff.patch(f'/api/v1/core/users/{self.staff.pk}/', {'role': 'ADMIN'}, format='json').status_code, 403)
+        self.assertEqual(staff.patch(f'/api/v1/core/users/{self.admin.pk}/', {'name': 'Hacked'}, format='json').status_code, 403)
+        self.assertEqual(staff.delete(f'/api/v1/core/users/{self.admin.pk}/').status_code, 403)
+        self.staff.refresh_from_db(); self.admin.refresh_from_db()
+        self.assertEqual(self.staff.role, 'STAFF')
+        self.assertEqual(self.admin.name, 'B')
+        # own name change still works
+        self.assertEqual(staff.patch(f'/api/v1/core/users/{self.staff.pk}/', {'name': 'New'}, format='json').status_code, 200)
+        # admin can still create users
+        res = self.as_user(self.admin).post('/api/v1/core/users/', dict(username='y', email='y@example.com', name='Y',
+                                                                        password='pw-123456', role='STAFF'), format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+
+    def test_session_payment_always_charges_remaining_balance(self):
+        from apps.payments.services import PaymentService
+        b = Booking.objects.create(name='A', email='a@example.com', phone='9876543210',
+                                   date=timezone.localdate() + timedelta(days=2), time='12:00', duration=60,
+                                   adults=1, amount=D('1000'))
+        order = PaymentService().create_payment_order(b.id, 'session', amount=D('1'))
+        self.assertEqual(Decimal(str(order['amount'])), D('1000'))
 
 
 class PaymentGuardTests(TestCase):

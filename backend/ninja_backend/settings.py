@@ -97,8 +97,10 @@ MIDDLEWARE = [
 # ... existing code ...
 
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_ALL_ORIGINS = True  # Enabled to fix production CORS issues
-# CORS_ALLOWED_ORIGINS = [ ... ] # Kept for reference but overridden by ALLOW_ALL
+# Only our own sites may call the API from a browser (see CORS_ALLOWED_ORIGINS
+# below). Allowing ALL origins together with credentials let any website make
+# logged-in requests on a visitor's behalf.
+CORS_ALLOW_ALL_ORIGINS = False
 
 ROOT_URLCONF = 'ninja_backend.urls'
 
@@ -254,6 +256,8 @@ if DEBUG:
     ])
 
 CSRF_TRUSTED_ORIGINS.extend(get_env_list('CORS_ALLOWED_ORIGINS', ''))
+# Extra browser origins can be added in Azure app settings without a code change
+CORS_ALLOWED_ORIGINS.extend(o for o in get_env_list('CORS_ALLOWED_ORIGINS', '') if o not in CORS_ALLOWED_ORIGINS)
 
 # Add Azure App Service domains to CSRF_TRUSTED_ORIGINS
 if 'WEBSITE_HOSTNAME' in os.environ:

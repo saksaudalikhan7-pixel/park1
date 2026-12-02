@@ -94,8 +94,17 @@ class BookingViewSet(viewsets.ModelViewSet):
         return queryset
     
     def get_authenticators(self):
-        # Disable authentication for create and ticket actions to allow public access even with invalid/expired tokens
-        if getattr(self, 'action', None) in ['create', 'ticket', 'check_duplicate']:
+        # Public actions: an expired/invalid token must never block a customer.
+        # For create we still recognise a valid staff token (silently) so admin
+        # manual bookings can keep their own price; customers get server pricing.
+        # DRF picks authenticators before it sets self.action, so work the
+        # action out from the HTTP method (otherwise this override never applies).
+        action_name = getattr(self, 'action', None)
+        if action_name is None and getattr(self, 'action_map', None) and getattr(self, 'request', None) is not None:
+            action_name = self.action_map.get(self.request.method.lower())
+        if action_name == 'create':
+            return [SilentJWTCookieAuthentication(), SilentJWTAuthentication()]
+        if action_name in ['ticket', 'check_duplicate']:
             return []
         return super().get_authenticators()
 
@@ -573,9 +582,13 @@ def waiver_list_view(request):
 @permission_classes([permissions.AllowAny])
 def waiver_detail_view(request, id):
     """Custom view to get waiver details with booking and participant information"""
+    # Waivers contain personal data (incl. children): staff only for every method
+    if not (request.user and request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)):
+        return Response({'detail': 'Staff authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
+
     try:
         waiver = Waiver.objects.get(pk=id)
-        
+
         if request.method == 'PATCH':
             # Require staff authentication for updates
             if not (request.user and request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)):
@@ -717,6 +730,26 @@ class PublicSiteAlertViewSet(viewsets.ReadOnlyModelViewSet):
             end_date__gte=today_start
         ).order_by('-start_date')
 
+
+
+def party_price(participants, spectators):
+    """
+    Party booking total (incl. GST) from the CMS party config — same formula
+    as the party booking wizard: participants x participant price + spectators
+    beyond the free allowance x spectator price, plus GST.
+    """
+    from decimal import Decimal, ROUND_HALF_UP
+    from apps.cms.models import PartyBookingConfig
+    cfg = PartyBookingConfig.objects.first()
+    participant_price = Decimal(str(getattr(cfg, 'participant_price', None) or 1500))
+    spectator_price = Decimal(str(getattr(cfg, 'spectator_price', None) or 100))
+    free_spectators = int(getattr(cfg, 'free_spectators', None) or 10)
+    gst_rate = Decimal(str(getattr(cfg, 'gst_rate', None) or 18))
+    participants = max(0, int(participants)); spectators = max(0, int(spectators))
+    subtotal = participants * participant_price + max(0, spectators - free_spectators) * spectator_price
+    total = subtotal * (Decimal('1') + gst_rate / Decimal('100'))
+    return total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
 # Custom function-based view for party booking creation (bypasses serializer bug)
 @api_view(['POST', 'GET'])
 @authentication_classes([SilentJWTCookieAuthentication, SilentJWTAuthentication, SessionAuthentication])
@@ -724,6 +757,10 @@ class PublicSiteAlertViewSet(viewsets.ReadOnlyModelViewSet):
 def create_party_booking_view(request):
     """Custom view to create party bookings without using ModelSerializer"""
     if request.method == 'GET':
+        # Listing party bookings exposes customer names, emails and phones:
+        # staff only (the public booking form only POSTs).
+        if not (request.user and request.user.is_authenticated and request.user.is_staff):
+            return Response({'detail': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
         # List all party bookings
         bookings = PartyBooking.objects.all().order_by('-created_at')
         data = []
@@ -767,6 +804,17 @@ def create_party_booking_view(request):
                     customer.phone = data.get('phone', '')
                     customer.save()
             
+            is_staff = bool(request.user and request.user.is_authenticated and request.user.is_staff)
+            if is_staff:
+                amount = float(data.get('amount', 0))
+                booking_status = data.get('status', 'PENDING')
+                waiver_signed = data.get('waiver_signed', False)
+            else:
+                # Never trust a price or status sent by the browser
+                amount = float(party_price(int(data.get('kids', 0) or 0), int(data.get('spectators', 0) or 0)))
+                booking_status = 'PENDING'
+                waiver_signed = False
+
             # Create party booking
             booking = PartyBooking.objects.create(
                 name=data.get('name'),
@@ -777,12 +825,12 @@ def create_party_booking_view(request):
                 package_name=data.get('package_name', 'Standard Party'),
                 kids=int(data.get('kids', 0)),
                 adults=int(data.get('adults', 0)),
-                amount=float(data.get('amount', 0)),
+                amount=amount,
                 birthday_child_name=data.get('birthday_child_name'),
                 birthday_child_age=int(data.get('birthday_child_age')) if data.get('birthday_child_age') else None,
-                status=data.get('status', 'PENDING'),
+                status=booking_status,
                 customer=customer,
-                waiver_signed=data.get('waiver_signed', False),
+                waiver_signed=waiver_signed,
             )
             
             return Response({
@@ -862,7 +910,7 @@ class PartyBookingViewSet(viewsets.ModelViewSet):
     
     def get_permissions(self):
         # Allow public access for create, list (for duplicate checking), and ticket retrieval
-        if self.action in ['create', 'list', 'ticket']:
+        if self.action in ['create', 'ticket']:
             return [permissions.AllowAny()]
         return [IsStaffUser()]  # Allow employees to access party bookings
     

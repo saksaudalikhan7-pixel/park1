@@ -166,8 +166,14 @@ def verify_payment(request):
         )
 
 
+class IsAdminOrManagerRole(IsAuthenticated):
+    """Money operations (refunds) are limited to the ADMIN and MANAGER roles."""
+    def has_permission(self, request, view):
+        return super().has_permission(request, view) and getattr(request.user, 'role', None) in ('ADMIN', 'MANAGER')
+
+
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])  # Only admins can refund
+@permission_classes([IsAdminOrManagerRole])  # Only admins/managers can refund
 def process_refund(request):
     """
     Process a refund.
@@ -235,7 +241,7 @@ def process_refund(request):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])  # payment details by sequential id: staff only
 def get_booking_payment_status(request, booking_id, booking_type):
     """
     Get payment status for a booking.
