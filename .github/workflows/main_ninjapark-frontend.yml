@@ -26,6 +26,7 @@ jobs:
       - name: npm install and build
         env:
           NEXT_PUBLIC_API_URL: https://api.ninjainflatablepark.com/api/v1
+          NEXT_PUBLIC_FACEBOOK_PIXEL_ID: ${{ vars.NEXT_PUBLIC_FACEBOOK_PIXEL_ID || secrets.NEXT_PUBLIC_FACEBOOK_PIXEL_ID }}
         run: |
           npm install
           cd frontend

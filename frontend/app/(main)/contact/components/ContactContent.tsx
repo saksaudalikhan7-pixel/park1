@@ -43,6 +43,8 @@ export default function ContactContent({ settings, hero, form, defaultConfig }: 
             const result = await createContactMessage(formData);
 
             if (result.success) {
+                const { trackMetaEvent } = await import("@/lib/meta-pixel");
+                trackMetaEvent("Lead", { content_name: "Contact Form" });
                 toast.success("Message sent! We'll get back to you soon.");
                 setFormData({ name: "", email: "", phone: "", message: "" });
             } else {

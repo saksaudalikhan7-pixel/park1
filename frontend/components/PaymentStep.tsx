@@ -7,10 +7,15 @@
  * Supports Mock and Razorpay payment gateways
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { CreditCard, Check, Loader2, AlertCircle, Shield, Lock } from "lucide-react";
 import { createPaymentOrder, verifyPayment } from "../app/actions/payment";
+import {
+    trackAddPaymentInfo,
+    trackInitiateCheckout,
+    trackPurchaseOnce,
+} from "../lib/meta-pixel";
 
 interface PaymentStepProps {
     bookingId: number;
@@ -38,11 +43,20 @@ export function PaymentStep({
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState("");
     const [paymentStatus, setPaymentStatus] = useState<"idle" | "creating" | "verifying" | "success" | "failed">("idle");
+    const checkoutTrackedRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        const checkoutKey = `${bookingType}-${bookingId}`;
+        if (checkoutTrackedRef.current === checkoutKey) return;
+        checkoutTrackedRef.current = checkoutKey;
+        trackInitiateCheckout({ bookingType, bookingId, amount });
+    }, [bookingType, bookingId, amount]);
 
     const handlePayment = async () => {
         setIsProcessing(true);
         setError("");
         setPaymentStatus("creating");
+        trackAddPaymentInfo({ bookingType, bookingId, amount });
 
         try {
             // Step 1: Create payment order
@@ -68,6 +82,7 @@ export function PaymentStep({
                 });
 
                 if (verifyResult.success) {
+                    trackPurchaseOnce({ bookingType, bookingId, amount });
                     setPaymentStatus("success");
                     setTimeout(() => {
                         onSuccess();
@@ -102,6 +117,7 @@ export function PaymentStep({
                             });
 
                             if (verifyResult.success) {
+                                trackPurchaseOnce({ bookingType, bookingId, amount });
                                 setPaymentStatus("success");
                                 setTimeout(() => {
                                     onSuccess();
@@ -143,6 +159,7 @@ export function PaymentStep({
             // Booking was already paid (e.g. customer pressed Pay again after a
             // successful payment): never charge twice, just show it as completed.
             if (errorMessage.includes("already fully paid")) {
+                trackPurchaseOnce({ bookingType, bookingId, amount });
                 setPaymentStatus("success");
                 setIsProcessing(false);
                 setTimeout(() => {

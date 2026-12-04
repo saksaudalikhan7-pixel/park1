@@ -4,6 +4,8 @@ import type { Metadata } from "next";
 import { Inter, Outfit } from "next/font/google";
 import { UIProvider } from "../state/ui/uiContext";
 import { GlobalAlert } from "../components/GlobalAlert";
+import { MetaPixel } from "../components/MetaPixel";
+import { getConfiguredPixelId } from "../lib/meta-pixel";
 
 import { getMetadata } from "@/seo/seo.config";
 
@@ -24,6 +26,8 @@ export default function RootLayout({
 }: {
     children: React.ReactNode;
 }): JSX.Element {
+    const initialPixelId = getConfiguredPixelId();
+
     return (
         <html lang="en" suppressHydrationWarning>
             <body className={`${inter.variable} ${outfit.variable} font-sans bg-background text-white`}>
@@ -31,6 +35,7 @@ export default function RootLayout({
                     <GlobalAlert />
                     {children}
                 </UIProvider>
+                <MetaPixel initialPixelId={initialPixelId} />
                 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
             </body>
         </html>
